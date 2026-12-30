@@ -1,0 +1,46 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="LifeX Go"><meta name="theme-color" content="#f2f3ef"><meta name="robots" content="noindex,nofollow">
+<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png">
+<title>LifeX Go</title>
+<style>:root{color-scheme:light}body{margin:0;font-family:-apple-system,Helvetica,Arial,sans-serif;background:#f2f3ef;color:#18202e;display:flex;min-height:100vh;align-items:center;justify-content:center}
+.c{background:#fff;border-radius:20px;padding:26px 22px;width:min(340px,88vw);box-shadow:0 2px 12px rgba(0,0,0,.08);text-align:center;box-sizing:border-box}
+h1{font-size:24px;margin:0 0 4px}p{color:#5d6675;font-size:14px;margin:0 0 16px}
+input{width:100%;box-sizing:border-box;font-size:18px;padding:12px;border:1px solid #d9ddd6;border-radius:12px;margin-bottom:12px}
+button{width:100%;font-size:17px;font-weight:600;padding:13px;border:0;border-radius:12px;background:#0a84ff;color:#fff}button:disabled{opacity:.5}
+#m{color:#5d6675;font-size:14px;min-height:18px;margin-top:10px}</style></head><body>
+<div class="c" id="box" style="display:none"><h1>LifeX Go</h1><p>Preview. The first open downloads about 21 MB, so use Wi-Fi.</p>
+<form id="f"><input id="pw" type="password" placeholder="Password" autocomplete="current-password" autocapitalize="none"><button id="b">Open</button></form><div id="m"></div></div>
+<script>
+const base=location.pathname.replace(/[^/]*$/,''),$=i=>document.getElementById(i),K='lxjm-gate:';
+const ver=async s=>(await (await fetch('version.txt?'+Date.now(),{cache:'no-store',signal:s})).text()).trim();
+async function hasApp(){try{return !!(await (await caches.open('lxjm-app')).match(base+'app/index.html'))}catch(e){return false}}
+async function unlock(pw,v,say){
+  const n=+v.split(' ')[1];let done=0;say('Downloading 0 of '+n);
+  const ps=await Promise.all([...Array(n).keys()].map(async i=>{const r=await fetch('app'+i+'.bin?'+v.split(' ')[0]);if(!r.ok)throw new Error('download');const a=await r.arrayBuffer();say('Downloading '+(++done)+' of '+n);return a}));
+  const buf=new Uint8Array(await new Blob(ps).arrayBuffer());say('Opening...');
+  const k0=await crypto.subtle.importKey('raw',new TextEncoder().encode(pw),'PBKDF2',false,['deriveKey']);
+  const key=await crypto.subtle.deriveKey({name:'PBKDF2',salt:buf.slice(0,16),iterations:600000,hash:'SHA-256'},k0,{name:'AES-GCM',length:256},false,['decrypt']);
+  const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:buf.slice(16,28)},key,buf.subarray(28));
+  const raw=await new Response(new Blob([pt]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+  const hl=new DataView(raw).getUint32(0),ix=JSON.parse(new TextDecoder().decode(new Uint8Array(raw,4,hl)));let o=4+hl;
+  const c=await caches.open('lxjm-app');
+  for(const [f,l] of ix){await c.put(base+'app/'+f,new Response(raw.slice(o,o+l),{headers:{'Content-Type':f.endsWith('.html')?'text/html; charset=utf-8':'application/json'}}));o+=l}
+  localStorage.setItem(K+'pw',pw);localStorage.setItem(K+'v',v);
+}
+(async()=>{
+  if(!('serviceWorker' in navigator)||!('DecompressionStream' in window)){$('box').style.display='';$('f').style.display='none';$('m').textContent='Open this link in Safari or Chrome on an up to date phone, not a private tab.';return}
+  try{await navigator.serviceWorker.register('sw.js');await navigator.serviceWorker.ready}catch(e){}
+  if(await hasApp()&&navigator.serviceWorker.controller){
+    try{const ctl=new AbortController();setTimeout(()=>ctl.abort(),2500);const v=await ver(ctl.signal),pw=localStorage.getItem(K+'pw');
+      if(v&&pw&&v!==localStorage.getItem(K+'v')){$('box').style.display='';$('f').style.display='none';await unlock(pw,v,t=>$('m').textContent='New version. '+t)}}catch(e){}
+    location.replace(base+'app/');return}
+  $('box').style.display='';
+  $('f').onsubmit=async ev=>{ev.preventDefault();$('b').disabled=true;const say=t=>$('m').textContent=t;
+    try{await unlock($('pw').value.trim().toLowerCase(),await ver(),say);
+      if(!navigator.serviceWorker.controller){location.reload();return}
+      location.replace(base+'app/')}
+    catch(e){$('b').disabled=false;say(e&&e.name==='OperationError'?'Wrong password. Try again.':'It did not load. Check the signal and try again.')}};
+})();
+</script></body></html>
